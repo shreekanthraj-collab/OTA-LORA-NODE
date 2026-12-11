@@ -5,10 +5,11 @@ This is a separate ESP-IDF application for the dedicated GSM-VALVE OTA programme
 ## Hardware constraints
 
 - ESP32-S3, 16 MB flash.
-- Preserve the documented OLED, buzzer, button and status-LED GPIO assignments if those components are fitted.
-- Hardware reset is connected to EN, not a GPIO.
+- No SELECT button is assumed on the dedicated GSM programmer.
+- Hardware reset is connected to EN and is reset-only; it never starts an update.
 - No microSD hardware: no SD pins, drivers, mounts or file browser.
 - This GSM application does not select or upload LoRa firmware.
+- OLED, buzzer and status LED support is not yet implemented; do not assume those parts are fitted or connected.
 
 ## Build
 
@@ -21,9 +22,19 @@ idf.py menuconfig
 idf.py build
 ```
 
-The optional target image is expected at `gsm_programmer/firmware/gsm_valve.bin`. It must be the actual ESP-IDF application binary built from the GSM-VALVE project, not an Arduino `.ino` source file. If it is absent, the project can still compile, but it cannot perform an OTA upload.
+The target image is expected at `gsm_programmer/firmware/gsm_valve.bin`. It must be the actual ESP-IDF application binary built from the GSM-VALVE project, not an Arduino `.ino` source file. If it is absent, the project builds without upload capability and exits safely at startup.
 
-Configure the GSM-VALVE AP password and OTA token in menuconfig. Never commit real credentials to Git.
+Configure the GSM-VALVE AP password and OTA token in menuconfig. Never commit real credentials to Git. The configured console must provide standard input to the application; verify whether the physical programmer exposes native USB Serial/JTAG or a USB-UART bridge before selecting the console interface and baud rate.
+
+## Operator sequence
+
+1. Power the programmer and connect its data-capable USB console.
+2. Wait for the prompt and type the exact command `FLASH`.
+3. At the second prompt, type the exact confirmation `YES`.
+4. Only after both commands does the programmer connect to the configured GSM-VALVE AP and begin the upload.
+5. Any other input, missing embedded image, missing credentials or Wi-Fi failure exits without sending firmware.
+
+There is no automatic upload at power-up. The EN reset button is not a flash trigger.
 
 ## Receiver contract
 
@@ -35,6 +46,6 @@ Configure the GSM-VALVE AP password and OTA token in menuconfig. Never commit re
 
 ## Current implementation boundary
 
-The GSM HTTP transport validates the ESP-IDF image descriptor, checks the project name, computes SHA-256, streams the image in bounded chunks, checks the receiver's `ready_to_reboot` response, and then requests reboot. Wi-Fi association, physical start-control integration, UI feedback, and hardware validation remain separate follow-up work. The application intentionally does not auto-upload on power-up.
+The programmer now has an explicit two-step serial confirmation, Wi-Fi station association, image embedding (when the binary is present), image metadata checks, SHA-256 calculation, bounded HTTP upload, receiver acceptance checking and reboot request. OLED/buzzer feedback, console-hardware confirmation, build/CI validation and physical OTA/rollback testing remain outstanding.
 
 SHA-256 provides transfer-integrity checking, not firmware-origin authentication. Signed-image verification / Secure Boot remains required for production.
