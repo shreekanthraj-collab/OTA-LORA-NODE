@@ -116,12 +116,12 @@ static bool read_operator_confirmation(void)
 {
     char command[24] = {0};
 
-    printf("\\nType FLASH to prepare the GSM-VALVE update: ");
+    printf("\nType FLASH to prepare the GSM-VALVE update: ");
     fflush(stdout);
     if (fgets(command, sizeof(command), stdin) == NULL) {
         return false;
     }
-    command[strcspn(command, "\\r\\n")] = '\\0';
+    command[strcspn(command, "\r\n")] = '\0';
     if (strcmp(command, "FLASH") != 0) {
         ESP_LOGW(TAG, "Cancelled; no firmware was sent");
         return false;
@@ -133,7 +133,7 @@ static bool read_operator_confirmation(void)
     if (fgets(command, sizeof(command), stdin) == NULL) {
         return false;
     }
-    command[strcspn(command, "\\r\\n")] = '\\0';
+    command[strcspn(command, "\r\n")] = '\0';
     if (strcmp(command, "YES") != 0) {
         ESP_LOGW(TAG, "Confirmation not received; no firmware was sent");
         return false;
