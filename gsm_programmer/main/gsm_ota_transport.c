@@ -14,7 +14,6 @@
 #include "sdkconfig.h"
 
 static const char *TAG = "GSM_OTA_TX";
-#define GSM_OTA_PORT              8081
 #define GSM_OTA_CHUNK_SIZE        4096U
 #define GSM_OTA_TIMEOUT_MS        20000
 #define GSM_OTA_RESPONSE_MAX      512U
@@ -214,7 +213,7 @@ bool gsm_ota_transport_upload(const gsm_firmware_image_t *image)
 
     char url[96];
     snprintf(url, sizeof(url),
-             "http://192.168.4.1:%d/api/ota", GSM_OTA_PORT);
+             "http://192.168.4.1/ota");
 
     esp_http_client_config_t config = {
         .url = url,
@@ -278,7 +277,7 @@ bool gsm_ota_transport_upload(const gsm_firmware_image_t *image)
 
     char reboot_url[112];
     snprintf(reboot_url, sizeof(reboot_url),
-             "http://192.168.4.1:%d/api/ota/reboot", GSM_OTA_PORT);
+             "http://192.168.4.1/api/ota/reboot");
     int reboot_status = 0;
     char reboot_response[128] = {0};
     if (!http_request(reboot_url, "POST", token, NULL, 0U,
