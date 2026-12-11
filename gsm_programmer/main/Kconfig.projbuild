@@ -1,0 +1,23 @@
+menu "ORB DRIVE GSM OTA Programmer"
+
+config GSM_PROGRAMMER_AP_SSID
+    string "GSM-VALVE SoftAP SSID"
+    default "GSM-VALVE-EOL"
+
+config GSM_PROGRAMMER_AP_PASSWORD
+    string "GSM-VALVE SoftAP password"
+    default ""
+
+config GSM_PROGRAMMER_OTA_TOKEN
+    string "GSM-VALVE OTA authentication token"
+    default ""
+
+config GSM_PROGRAMMER_EXPECTED_BOARD_ID
+    string "Expected GSM target board ID"
+    default "GSM-VALVE-ESP32S3"
+
+config GSM_PROGRAMMER_EMBEDDED_FW_VERSION
+    string "Expected embedded GSM firmware version (optional)"
+    default ""
+
+endmenu
