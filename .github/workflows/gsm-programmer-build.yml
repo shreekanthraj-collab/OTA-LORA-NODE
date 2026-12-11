@@ -1,0 +1,36 @@
+name: GSM programmer ESP-IDF build
+
+on:
+  pull_request:
+    paths:
+      - "gsm_programmer/**"
+      - ".github/workflows/gsm-programmer-build.yml"
+  push:
+    branches:
+      - main
+      - "feat/gsm-esp32-s3-ota-programmer-20261211"
+    paths:
+      - "gsm_programmer/**"
+      - ".github/workflows/gsm-programmer-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-gsm-programmer:
+    name: ESP32-S3 GSM programmer (ESP-IDF 5.3.1)
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.3.1
+    defaults:
+      run:
+        working-directory: gsm_programmer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select ESP32-S3 target
+        run: idf.py set-target esp32s3
+
+      - name: Build GSM programmer
+        run: idf.py build
