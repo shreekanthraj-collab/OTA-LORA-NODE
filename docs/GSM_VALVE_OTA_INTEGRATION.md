@@ -1,10 +1,19 @@
 # GSM-VALVE wireless OTA programmer integration
 
-Status: programmer integration in progress. No microSD hardware is fitted to this programmer.
+Status: GSM-specific programmer integration in progress. The LoRa programmer is a separate, dedicated module. No microSD hardware is fitted to either design unless separately confirmed.
 
-## Hardware and frozen GPIO ownership
+## System arrangement
 
-The programmer is an ESP32-S3 with 16 MB flash. The current hardware design uses:
+There are two separate OTA programmer modules:
+
+1. **LoRa OTA programmer** — dedicated to LoRa nodes. Keep its existing firmware, hardware and upload behavior unchanged.
+2. **GSM OTA programmer** — dedicated to GSM-VALVE. Develop and build this as a separate programmer firmware/module; it does not need a LoRa/GSM target-selection menu.
+
+Do not combine the two target workflows into one runtime selector. Keep the implementations isolated so a GSM change cannot break the deployed LoRa programmer.
+
+## GSM programmer hardware and frozen GPIO ownership
+
+The GSM programmer is based on ESP32-S3 with 16 MB flash. The documented design uses:
 
 | Function | GPIO |
 |---|---:|
@@ -25,20 +34,9 @@ The current test rig may have only the buzzer and hardware reset physically conn
 
 There is no microSD module in this design. Do not add SD, SD_MMC, SPI-SD, card-detection, mount, or file-browser code, and do not reserve GPIOs for an SD interface.
 
-Firmware images are embedded into the programmer firmware at build time. The existing LoRa image remains embedded as it is today. The GSM-VALVE image must be produced as a genuine ESP-IDF application binary from the GSM-VALVE ESP-IDF project and included as a separate build input. An Arduino `.ino` source file is not an OTA application binary and cannot be sent directly to the receiver.
+The GSM firmware image is embedded into the GSM programmer firmware at build time as a separate input. The LoRa programmer keeps its existing embedded LoRa image and build independently. The GSM-VALVE image must be a genuine ESP-IDF application binary produced by the GSM-VALVE ESP-IDF project. An Arduino `.ino` source file is not an OTA application binary and cannot be sent directly to the receiver.
 
-Before embedding both images, verify their sizes and the programmer's actual partition table / app partition capacity. The ESP32-S3's 16 MB flash size alone does not establish how much space is available to the running programmer application.
-
-## Existing LoRa-node path to preserve
-
-The current firmware embeds `firmware/node/orbdrive_firmware.bin` and uses:
-
-- SSID: `lora-node`
-- Password: `node@1234`
-- Node address: `192.168.4.1`
-- HTTP endpoint: `POST /ota` on TCP port 80
-
-The GSM target implementation must be additive. Do not remove or silently change this existing LoRa path.
+For the GSM programmer, verify the embedded image size and actual partition table / app partition capacity. The ESP32-S3's 16 MB flash size alone does not establish how much space is available to the running programmer application.
 
 ## GSM-VALVE receiver contract
 
@@ -52,7 +50,7 @@ The receiver is implemented on GSM-VALVE branch `feat/gsm-valve-wifi-ota-receive
 - Status endpoint: `GET /api/ota/status`
 - Reboot endpoint: `POST /api/ota/reboot`
 
-The programmer must not assume the AP password or OTA token. They are provisioning secrets and must be supplied securely to both builds. The receiver refuses to start with placeholder credentials.
+The GSM programmer must not assume the AP password or OTA token. They are provisioning secrets and must be supplied securely to the programmer build and receiver build. The receiver refuses to start with placeholder credentials.
 
 ### Required upload headers
 
@@ -64,17 +62,17 @@ The programmer must not assume the AP password or OTA token. They are provisioni
 
 The body is the raw ESP-IDF application image. It must be streamed in bounded chunks; do not load a large image into RAM.
 
-After a successful `POST /api/ota` response (`ready_to_reboot`), the programmer must call `POST /api/ota/reboot` with `X-OTA-Token`. It must report success only after checking both HTTP status codes.
+After a successful `POST /api/ota` response (`ready_to_reboot`), the GSM programmer must call `POST /api/ota/reboot` with `X-OTA-Token`. It must report success only after checking both HTTP status codes.
 
-## Required programmer implementation
+## Required GSM programmer implementation
 
-1. Add a target selection flow while preserving the current LoRa target behavior.
-2. Keep the LoRa image embedded and add the GSM-VALVE ESP-IDF binary as a separate embedded build input.
-3. Validate the selected GSM image, extract its exact embedded firmware version, and calculate SHA-256 before upload.
+1. Keep this as a GSM-specific programmer firmware/module; do not add a runtime LoRa/GSM target selector.
+2. Embed the GSM-VALVE ESP-IDF application binary as a build input.
+3. Validate the GSM image, extract its exact embedded firmware version, and calculate SHA-256 before upload.
 4. Connect to `GSM-VALVE-EOL` using provisioned credentials.
 5. Stream the image to `http://192.168.4.1:8081/api/ota` with the required headers.
 6. On accepted upload, call `/api/ota/reboot`; display transfer, validation, and reboot-request status separately.
-7. Add host tests for target-profile selection, metadata formatting, hash formatting, and HTTP status handling.
+7. Add host tests for GSM image metadata, hash formatting, and HTTP status handling.
 8. Run ESP-IDF build/CI and perform physical-board upload, rejection, safety-interlock, reboot, and rollback tests.
 
 ## Security and acceptance notes
