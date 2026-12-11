@@ -121,11 +121,11 @@ static bool http_request(
         return false;
     }
 
+    int64_t response_length = 0;
     if (body != NULL && body_size > 0U) {
-        esp_http_client_set_header(
-            client, "Content-Type", "application/octet-stream");
-        err = esp_http_client_open(client, (int)body_size);
-        if (err != ESP_OK) {
+        if (esp_http_client_set_header(
+                client, "Content-Type", "application/octet-stream") != ESP_OK ||
+            esp_http_client_open(client, (int)body_size) != ESP_OK) {
             esp_http_client_cleanup(client);
             return false;
         }
@@ -145,12 +145,15 @@ static bool http_request(
             sent += (size_t)written;
         }
 
-        err = esp_http_client_fetch_headers(client);
+        response_length = esp_http_client_fetch_headers(client);
     } else {
         err = esp_http_client_perform(client);
+        if (err != ESP_OK) {
+            esp_http_client_cleanup(client);
+            return false;
+        }
     }
 
-    int64_t response_length = esp_http_client_fetch_headers(client);
     if (response_length < 0) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
