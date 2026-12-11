@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_app_desc.h"
 #include "esp_app_format.h"
 #include "esp_http_client.h"
 #include "esp_image_format.h"
