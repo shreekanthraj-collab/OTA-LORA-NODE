@@ -1,5 +1,6 @@
 #include "gsm_ota_transport.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -44,19 +45,24 @@ static bool image_metadata(
     const esp_image_segment_header_t *first_segment =
         (const esp_image_segment_header_t *)(image->data +
                                              sizeof(esp_image_header_t));
-    if (first_segment->data_len < sizeof(esp_app_desc_t)) {
-        ESP_LOGE(TAG, "First image segment does not contain app descriptor");
+    const size_t app_desc_offset =
+        sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
+    if (first_segment->data_len < sizeof(esp_app_desc_t) ||
+        app_desc_offset > image->size ||
+        sizeof(esp_app_desc_t) > image->size - app_desc_offset ||
+        first_segment->data_len > image->size - app_desc_offset) {
+        ESP_LOGE(TAG, "First image segment or app descriptor exceeds image bounds");
         return false;
     }
 
     const esp_app_desc_t *app_desc =
-        (const esp_app_desc_t *)(image->data +
-                                 sizeof(esp_image_header_t) +
-                                 sizeof(esp_image_segment_header_t));
+        (const esp_app_desc_t *)(image->data + app_desc_offset);
 
-    if (app_desc->project_name[0] == '\0' ||
+    if (memchr(app_desc->project_name, '\0', sizeof(app_desc->project_name)) == NULL ||
+        memchr(app_desc->version, '\0', sizeof(app_desc->version)) == NULL ||
+        app_desc->project_name[0] == '\0' ||
         app_desc->version[0] == '\0') {
-        ESP_LOGE(TAG, "Missing ESP-IDF application metadata");
+        ESP_LOGE(TAG, "Missing or unterminated ESP-IDF application metadata");
         return false;
     }
 
@@ -184,6 +190,12 @@ bool gsm_ota_transport_upload(const gsm_firmware_image_t *image)
 #else
     const char *password = CONFIG_GSM_PROGRAMMER_AP_PASSWORD;
     const char *token = CONFIG_GSM_PROGRAMMER_OTA_TOKEN;
+
+    if (image == NULL || image->data == NULL || image->size == 0U ||
+        image->size > (size_t)INT_MAX) {
+        ESP_LOGE(TAG, "Embedded image is empty or exceeds HTTP client length limit");
+        return false;
+    }
 
     if (password[0] == '\0' || token[0] == '\0' ||
         strlen(password) < 8U || strlen(token) < 32U ||
