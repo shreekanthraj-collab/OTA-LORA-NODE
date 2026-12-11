@@ -144,16 +144,12 @@ static bool http_request(
             }
             sent += (size_t)written;
         }
-
-        response_length = esp_http_client_fetch_headers(client);
-    } else {
-        err = esp_http_client_perform(client);
-        if (err != ESP_OK) {
-            esp_http_client_cleanup(client);
-            return false;
-        }
+    } else if (esp_http_client_open(client, 0) != ESP_OK) {
+        esp_http_client_cleanup(client);
+        return false;
     }
 
+    response_length = esp_http_client_fetch_headers(client);
     if (response_length < 0) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
