@@ -2,11 +2,11 @@ menu "ORB DRIVE GSM OTA Programmer"
 
 config GSM_PROGRAMMER_AP_SSID
     string "GSM-VALVE SoftAP SSID"
-    default "iotgateway"
+    default "gsm-node"
 
 config GSM_PROGRAMMER_AP_PASSWORD
     string "GSM-VALVE SoftAP password"
-    default "iot@1234"
+    default "node@1234"
 
 config GSM_PROGRAMMER_OTA_TOKEN
     string "GSM-VALVE OTA authentication token"
