@@ -1,0 +1,181 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "nvs_flash.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
+
+#include "sdkconfig.h"
+#include "gsm_ota_transport.h"
+
+static const char *TAG = "GSM_PROGRAMMER";
+static EventGroupHandle_t s_wifi_events;
+#define WIFI_CONNECTED_BIT BIT0
+#define WIFI_FAILED_BIT    BIT1
+#define WIFI_MAX_RETRIES  15
+
+#ifdef GSM_PROGRAMMER_HAS_IMAGE
+extern const uint8_t gsm_valve_bin_start[] asm("_binary_gsm_valve_bin_start");
+extern const uint8_t gsm_valve_bin_end[]   asm("_binary_gsm_valve_bin_end");
+#endif
+
+static void wifi_event_handler(void *arg, esp_event_base_t event_base,
+                               int32_t event_id, void *event_data)
+{
+    static unsigned retries;
+    (void)arg;
+    (void)event_data;
+
+    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+        esp_wifi_connect();
+    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        if (retries++ < WIFI_MAX_RETRIES) {
+            ESP_LOGW(TAG, "GSM-VALVE AP disconnected; retry %u/%u",
+                     retries, WIFI_MAX_RETRIES);
+            esp_wifi_connect();
+        } else {
+            xEventGroupSetBits(s_wifi_events, WIFI_FAILED_BIT);
+        }
+    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        retries = 0;
+        xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);
+    }
+}
+
+static bool connect_to_gsm_valve_ap(void)
+{
+#if !defined(CONFIG_GSM_PROGRAMMER_AP_PASSWORD)
+    ESP_LOGE(TAG, "GSM-VALVE AP password is not configured");
+    return false;
+#else
+    if (CONFIG_GSM_PROGRAMMER_AP_PASSWORD[0] == '\0' ||
+        strlen(CONFIG_GSM_PROGRAMMER_AP_PASSWORD) < 8U) {
+        ESP_LOGE(TAG, "Configure the GSM-VALVE AP password in menuconfig");
+        return false;
+    }
+
+    s_wifi_events = xEventGroupCreate();
+    if (s_wifi_events == NULL) {
+        return false;
+    }
+
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        err = nvs_flash_init();
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS init failed: %s", esp_err_to_name(err));
+        return false;
+    }
+
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    esp_netif_create_default_wifi_sta();
+
+    wifi_init_config_t init_config = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&init_config));
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                                wifi_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
+                                                wifi_event_handler, NULL));
+
+    wifi_config_t wifi_config = {0};
+    snprintf((char *)wifi_config.sta.ssid, sizeof(wifi_config.sta.ssid), "%s",
+             CONFIG_GSM_PROGRAMMER_AP_SSID);
+    snprintf((char *)wifi_config.sta.password, sizeof(wifi_config.sta.password), "%s",
+             CONFIG_GSM_PROGRAMMER_AP_PASSWORD);
+    wifi_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    wifi_config.sta.pmf_cfg.capable = true;
+    wifi_config.sta.pmf_cfg.required = false;
+
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
+    ESP_ERROR_CHECK(esp_wifi_start());
+
+    ESP_LOGI(TAG, "Connecting to configured GSM-VALVE service AP");
+    EventBits_t bits = xEventGroupWaitBits(
+        s_wifi_events, WIFI_CONNECTED_BIT | WIFI_FAILED_BIT,
+        pdFALSE, pdFALSE, pdMS_TO_TICKS(30000));
+
+    if ((bits & WIFI_CONNECTED_BIT) == 0) {
+        ESP_LOGE(TAG, "Could not connect to GSM-VALVE AP");
+        esp_wifi_stop();
+        return false;
+    }
+    ESP_LOGI(TAG, "Connected to GSM-VALVE AP");
+    return true;
+#endif
+}
+
+static bool read_operator_confirmation(void)
+{
+    char command[24] = {0};
+
+    printf("\nType FLASH to prepare the GSM-VALVE update: ");
+    fflush(stdout);
+    if (fgets(command, sizeof(command), stdin) == NULL) {
+        return false;
+    }
+    command[strcspn(command, "\r\n")] = '\0';
+    if (strcmp(command, "FLASH") != 0) {
+        ESP_LOGW(TAG, "Cancelled; no firmware was sent");
+        return false;
+    }
+
+    memset(command, 0, sizeof(command));
+    printf("Confirm target update by typing YES: ");
+    fflush(stdout);
+    if (fgets(command, sizeof(command), stdin) == NULL) {
+        return false;
+    }
+    command[strcspn(command, "\r\n")] = '\0';
+    if (strcmp(command, "YES") != 0) {
+        ESP_LOGW(TAG, "Confirmation not received; no firmware was sent");
+        return false;
+    }
+    return true;
+}
+
+void app_main(void)
+{
+    ESP_LOGI(TAG, "ORB DRIVE dedicated GSM-VALVE OTA programmer");
+    ESP_LOGI(TAG, "LoRa programmer application is separate and unchanged");
+    ESP_LOGI(TAG, "Hardware EN reset is reset-only; it never starts flashing");
+
+#ifndef GSM_PROGRAMMER_HAS_IMAGE
+    ESP_LOGE(TAG, "No embedded GSM image. Add firmware/gsm_valve.bin and rebuild.");
+    return;
+#else
+    if (!read_operator_confirmation()) {
+        return;
+    }
+
+    const size_t image_size = (size_t)(gsm_valve_bin_end - gsm_valve_bin_start);
+    if (image_size == 0U) {
+        ESP_LOGE(TAG, "Embedded GSM image is empty");
+        return;
+    }
+
+    if (!connect_to_gsm_valve_ap()) {
+        return;
+    }
+
+    const gsm_firmware_image_t image = {
+        .data = gsm_valve_bin_start,
+        .size = image_size
+    };
+
+    ESP_LOGI(TAG, "Starting explicitly confirmed GSM-VALVE OTA (%u bytes)",
+             (unsigned)image_size);
+    if (!gsm_ota_transport_upload(&image)) {
+        ESP_LOGE(TAG, "GSM-VALVE OTA failed; inspect receiver and credentials");
+        return;
+    }
+    ESP_LOGI(TAG, "Receiver accepted update and reboot was requested");
+#endif
+}
