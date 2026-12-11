@@ -150,7 +150,7 @@ static bool http_request(
         err = esp_http_client_perform(client);
     }
 
-    if (err != ESP_OK) {
+    if (response_length < 0) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         return false;
@@ -245,7 +245,7 @@ bool gsm_ota_transport_upload(const gsm_firmware_image_t *image)
         sent += (size_t)written;
     }
 
-    esp_err_t err = esp_http_client_fetch_headers(client);
+    int64_t response_length = esp_http_client_fetch_headers(client);
     int upload_status = esp_http_client_get_status_code(client);
     char response[GSM_OTA_RESPONSE_MAX] = {0};
     int response_len = esp_http_client_read(
@@ -256,7 +256,7 @@ bool gsm_ota_transport_upload(const gsm_firmware_image_t *image)
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
 
-    if (err != ESP_OK || upload_status < 200 || upload_status >= 300 ||
+    if (response_length < 0 || upload_status < 200 || upload_status >= 300 ||
         strstr(response, "ready_to_reboot") == NULL) {
         ESP_LOGE(TAG, "Receiver did not accept image (HTTP %d)",
                  upload_status);
