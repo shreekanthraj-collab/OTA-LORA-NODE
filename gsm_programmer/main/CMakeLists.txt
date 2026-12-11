@@ -28,4 +28,6 @@ idf_component_register(
         ${GSM_EMBED_FILES}
 )
 
-target_compile_definitions(${COMPONENT_LIB} PRIVATE ${GSM_IMAGE_DEFINE})
+if(GSM_IMAGE_DEFINE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE ${GSM_IMAGE_DEFINE})
+endif()
