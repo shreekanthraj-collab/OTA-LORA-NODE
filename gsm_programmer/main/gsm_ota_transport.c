@@ -150,6 +150,7 @@ static bool http_request(
         err = esp_http_client_perform(client);
     }
 
+    int64_t response_length = esp_http_client_fetch_headers(client);
     if (response_length < 0) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
