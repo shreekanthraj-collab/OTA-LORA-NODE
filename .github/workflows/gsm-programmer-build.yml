@@ -17,8 +17,9 @@ permissions:
   contents: read
 
 jobs:
-  build-gsm-programmer:
-    name: ESP32-S3 GSM programmer (ESP-IDF 5.3.1)
+  build-untrusted-pr:
+    name: ESP32-S3 GSM programmer PR build (GitHub-hosted)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     container:
       image: espressif/idf:v5.3.1
@@ -33,5 +34,33 @@ jobs:
       - name: Configure and build GSM programmer
         run: |
           . "$IDF_PATH/export.sh"
+          idf.py set-target esp32s3
+          idf.py build
+
+  build-trusted-kvm:
+    name: ESP32-S3 GSM programmer trusted build (office KVM)
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, Linux, X64, ota-lora-node]
+    env:
+      IDF_TARGET: esp32s3
+    defaults:
+      run:
+        shell: bash
+        working-directory: gsm_programmer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify ESP-IDF toolchain
+        run: |
+          set -euo pipefail
+          source /opt/esp/idf/export.sh
+          idf.py --version
+          cmake --version
+
+      - name: Configure and build GSM programmer
+        run: |
+          set -euo pipefail
+          source /opt/esp/idf/export.sh
           idf.py set-target esp32s3
           idf.py build
