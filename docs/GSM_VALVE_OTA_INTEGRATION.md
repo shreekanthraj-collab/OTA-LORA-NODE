@@ -38,19 +38,20 @@ The GSM firmware image is embedded into the GSM programmer firmware at build tim
 
 For the GSM programmer, verify the embedded image size and actual partition table / app partition capacity. The ESP32-S3's 16 MB flash size alone does not establish how much space is available to the running programmer application.
 
-## GSM-VALVE receiver contract
+## GSM-VALVE receiver contract — verified against GSM-VALVE PR #28
 
-The receiver is implemented on GSM-VALVE branch `feat/gsm-valve-wifi-ota-receiver-20261211`, PR #28:
+The receiver is implemented on GSM-VALVE branch `feat/gsm-valve-wifi-ota-receiver-20261211`, PR #28. The current source configures:
 
-- SoftAP SSID: `GSM-VALVE-EOL`
+- SoftAP SSID: `gsm-node`
 - SoftAP address: `192.168.4.1`
 - SoftAP WPA2 password: provisioned as `CONFIG_GSM_VALVE_OTA_AP_PASSWORD`
-- OTA HTTP listener: TCP port `8081`
-- Upload endpoint: `POST /api/ota`
+- HTTP server: TCP port `80`
+- Upload endpoint: `POST /ota`
 - Status endpoint: `GET /api/ota/status`
 - Reboot endpoint: `POST /api/ota/reboot`
+- Receiver board ID: `GSM-VALVE-ESP32S3`
 
-The GSM programmer must not assume the AP password or OTA token. They are provisioning secrets and must be supplied securely to the programmer build and receiver build. The receiver refuses to start with placeholder credentials.
+The programmer uses the matching SSID and endpoint. The AP password and OTA token are separate provisioning secrets. Provision the same protected values on both boards; never commit them to Git or print them in logs.
 
 ### Required upload headers
 
@@ -60,24 +61,39 @@ The GSM programmer must not assume the AP password or OTA token. They are provis
 - `X-Firmware-Version: <exact esp_app_desc.version>`
 - `X-Firmware-SHA256: <64-character hexadecimal SHA-256>`
 
-The body is the raw ESP-IDF application image. It must be streamed in bounded chunks; do not load a large image into RAM.
+The body is the raw ESP-IDF application image. It is streamed in bounded chunks; do not load the complete image into RAM.
 
-After a successful `POST /api/ota` response (`ready_to_reboot`), the GSM programmer must call `POST /api/ota/reboot` with `X-OTA-Token`. It must report success only after checking both HTTP status codes.
+After a successful upload response containing `ready_to_reboot`, the programmer calls `POST /api/ota/reboot` with `X-OTA-Token`. The programmer checks for successful HTTP status codes on both requests.
 
-## Required GSM programmer implementation
+The receiver closes admission to new uploads after its independent 120-second upload window. Its SoftAP and EOL HTTP server remain running after that deadline. An upload already in progress is allowed to finish. This window behavior is implemented in GSM-VALVE PR #28; physical timing and transfer behavior still require bench validation.
+
+## Current programmer implementation
 
 1. Keep this as a GSM-specific programmer firmware/module; do not add a runtime LoRa/GSM target selector.
-2. Embed the GSM-VALVE ESP-IDF application binary as a build input.
-3. Validate the GSM image, extract its exact embedded firmware version, and calculate SHA-256 before upload.
-4. Connect to `GSM-VALVE-EOL` using provisioned credentials.
-5. Stream the image to `http://192.168.4.1:8081/api/ota` with the required headers.
-6. On accepted upload, call `/api/ota/reboot`; display transfer, validation, and reboot-request status separately.
-7. Add host tests for GSM image metadata, hash formatting, and HTTP status handling.
-8. Run ESP-IDF build/CI and perform physical-board upload, rejection, safety-interlock, reboot, and rollback tests.
+2. Embed the genuine GSM-VALVE ESP-IDF application binary at `gsm_programmer/firmware/gsm_valve.bin`.
+3. Validate the ESP image header and application descriptor, require project name `gsm_valve`, extract its firmware version, and calculate SHA-256 before upload.
+4. Connect to `gsm-node` using the separately provisioned AP password.
+5. Require the operator to type `FLASH` and then `YES` on the USB serial console before attempting the upload.
+6. Stream the image to `http://192.168.4.1/ota` with the required headers.
+7. After receiver acceptance, call `http://192.168.4.1/api/ota/reboot` with the OTA token.
+8. Keep this GSM project and workflow separate from the root LoRa programmer project.
 
-## Security and acceptance notes
+## Build and validation boundary
+
+The GSM programmer PR's CI run #17 passed its ESP-IDF 5.3.1 build. That run did not contain `firmware/gsm_valve.bin`; it proves only that the safe no-image programmer build compiles. It does not prove the image-embedded build or a physical OTA transfer.
+
+Before hardware use:
+
+- Supply a genuine GSM-VALVE `.bin` and rebuild with it embedded.
+- Confirm image size against the programmer's actual app partition and partition table.
+- Confirm the physical USB console path and standard-input configuration.
+- Verify matching AP password and OTA token through protected local provisioning.
+- Bench-test accepted upload, wrong-token rejection, wrong-board rejection, corrupt-hash rejection, active-upload deadline behavior, actuator/battery safety interlocks, reboot, and rollback.
+- Do not mark physical OTA or rollback as passed until tested on the actual boards.
+
+## Security
 
 - SHA-256 detects transfer corruption; it does not prove firmware authenticity. Signed-image verification / Secure Boot remains a production requirement.
 - Never store or print the OTA token in logs or display it on the OLED.
 - Never bypass GSM-VALVE's motor, fault, or battery safety interlocks.
-- Do not mark physical OTA or rollback as passed until tested on the actual boards.
+- The maintenance AP uses local HTTP on the WPA2-protected AP. Do not expose it to an untrusted network.
