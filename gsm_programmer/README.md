@@ -36,16 +36,23 @@ Configure the GSM-VALVE AP password and OTA token in menuconfig. Never commit re
 
 There is no automatic upload at power-up. The EN reset button is not a flash trigger.
 
-## Receiver contract
+## Receiver contract (verified against GSM-VALVE receiver)
 
-- SSID: `GSM-VALVE-EOL`
-- Receiver: `192.168.4.1:8081`
-- Upload: `POST /api/ota`
-- Reboot: `POST /api/ota/reboot`
-- Required headers: `X-OTA-Token`, `X-Board-ID`, `X-Firmware-Version`, `X-Firmware-SHA256`
+- SoftAP SSID: `gsm-node`
+- SoftAP address: `192.168.4.1`
+- HTTP server: port `80`
+- Upload: `POST http://192.168.4.1/ota`
+- Reboot: `POST http://192.168.4.1/api/ota/reboot`
+- Optional status: `GET http://192.168.4.1/api/ota/status`
+- Required upload headers: `X-OTA-Token`, `X-Board-ID`, `X-Firmware-Version`, `X-Firmware-SHA256`
+- Required reboot header: `X-OTA-Token`
+- Board ID: `GSM-VALVE-ESP32S3`
+- Both AP password and OTA token must be provisioned independently on the receiver and programmer with matching protected values. Empty defaults intentionally fail closed.
+
+The local push endpoint uses HTTP on the isolated WPA2-protected maintenance SoftAP and additionally authenticates every upload/reboot request with the OTA token. The OTA manager's `require_https` setting governs its URL-download path; it does not convert this local HTTP push endpoint to HTTPS. Do not expose this maintenance AP or HTTP endpoint to an untrusted network.
 
 ## Current implementation boundary
 
-The programmer now has an explicit two-step serial confirmation, Wi-Fi station association, image embedding (when the binary is present), image metadata checks, SHA-256 calculation, bounded HTTP upload, receiver acceptance checking and reboot request. OLED/buzzer feedback, console-hardware confirmation, build/CI validation and physical OTA/rollback testing remain outstanding.
+The programmer implements explicit two-step serial confirmation, Wi-Fi station association, optional embedded image support, ESP image metadata checks, SHA-256 calculation, bounded HTTP upload, receiver acceptance checking and authenticated reboot request. CI passing without `firmware/gsm_valve.bin` proves only the safe no-image build path; it does not prove an OTA-capable programmer image has been built. OLED/buzzer feedback, console-hardware confirmation and physical OTA/rollback testing remain outstanding.
 
 SHA-256 provides transfer-integrity checking, not firmware-origin authentication. Signed-image verification / Secure Boot remains required for production.
