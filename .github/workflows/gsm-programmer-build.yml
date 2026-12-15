@@ -58,9 +58,79 @@ jobs:
           idf.py --version
           cmake --version
 
-      - name: Configure and build GSM programmer
+      - name: Find latest successful GSM-VALVE firmware run
+        id: gsm-valve-run
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
+          script: |
+            const result = await github.rest.actions.listWorkflowRuns({
+              owner: "shreekanthraj-collab",
+              repo: "GSM-VALVE",
+              workflow_id: "gsm-valve-firmware-ci.yml",
+              branch: "feat/gsm-valve-wifi-ota-receiver-20261211",
+              status: "success",
+              per_page: 20
+            });
+            const run = result.data.workflow_runs.find(item =>
+              item.conclusion === "success" && item.head_sha
+            );
+            if (!run) {
+              core.setFailed("No successful GSM-VALVE firmware workflow run found.");
+              return;
+            }
+            core.setOutput("run_id", String(run.id));
+            core.setOutput("head_sha", run.head_sha);
+            core.info(`Using GSM-VALVE run ${run.id} at ${run.head_sha}`);
+
+      - name: Download validated GSM-VALVE firmware artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: gsm-valve-firmware-${{ steps.gsm-valve-run.outputs.head_sha }}
+          repository: shreekanthraj-collab/GSM-VALVE
+          run-id: ${{ steps.gsm-valve-run.outputs.run_id }}
+          github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
+          path: firmware-artifact
+
+      - name: Verify and install embedded GSM-VALVE firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s firmware-artifact/gsm_valve.bin
+          test -s firmware-artifact/firmware-manifest.json
+          test -s firmware-artifact/SHA256SUMS
+          (cd firmware-artifact && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import pathlib
+
+          root = pathlib.Path("firmware-artifact")
+          image = root / "gsm_valve.bin"
+          manifest = json.loads((root / "firmware-manifest.json").read_text())
+          digest = hashlib.sha256(image.read_bytes()).hexdigest()
+
+          if manifest.get("project") != "gsm_valve":
+              raise SystemExit("Unexpected firmware project")
+          if manifest.get("target") != "esp32s3":
+              raise SystemExit("Unexpected firmware target")
+          if manifest.get("sha256") != digest:
+              raise SystemExit("Firmware SHA-256 does not match manifest")
+          if manifest.get("size_bytes") != image.stat().st_size:
+              raise SystemExit("Firmware size does not match manifest")
+          if image.stat().st_size <= 0:
+              raise SystemExit("Firmware image is empty")
+
+          destination = pathlib.Path("firmware/gsm_valve.bin")
+          destination.parent.mkdir(parents=True, exist_ok=True)
+          destination.write_bytes(image.read_bytes())
+          print(f"Verified and installed {destination} ({image.stat().st_size} bytes)")
+          PY
+
+      - name: Configure and build GSM programmer with embedded firmware
         run: |
           set -euo pipefail
           source /opt/esp/idf/export.sh
+          idf.py fullclean
           idf.py set-target esp32s3
           idf.py build
