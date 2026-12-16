@@ -122,7 +122,7 @@ jobs:
       - name: Verify and install embedded GSM-VALVE firmware
         shell: bash
         env:
-          EXPECTED_GSM_VALVE_COMMIT: ${{ steps.gsm-valve-run.outputs.head_sha }}
+          EXPECTED_GSM_VALVE_BUILD_SHA: ${{ steps.gsm-valve-artifact.outputs.artifact_name }}
         run: |
           set -euo pipefail
           test -s firmware-artifact/gsm_valve.bin
@@ -139,20 +139,24 @@ jobs:
           image = root / "gsm_valve.bin"
           manifest = json.loads((root / "firmware-manifest.json").read_text())
           digest = hashlib.sha256(image.read_bytes()).hexdigest()
-          expected_commit = os.environ["EXPECTED_GSM_VALVE_COMMIT"].strip().lower()
+          artifact_name = os.environ["EXPECTED_GSM_VALVE_BUILD_SHA"].strip()
+          prefix = "gsm-valve-firmware-"
+          if not artifact_name.startswith(prefix):
+              raise SystemExit(f"Unexpected GSM-VALVE artifact name: {artifact_name}")
+          expected_build_sha = artifact_name[len(prefix):].strip().lower()
           manifest_commit = str(manifest.get("git_commit", "")).strip().lower()
 
           if manifest.get("project") != "gsm_valve":
               raise SystemExit("Unexpected firmware project")
           if manifest.get("target") != "esp32s3":
               raise SystemExit("Unexpected firmware target")
-          if not expected_commit:
-              raise SystemExit("Selected GSM-VALVE workflow run has no head SHA")
-          if manifest_commit != expected_commit:
+          if not expected_build_sha:
+              raise SystemExit("Selected GSM-VALVE artifact has no build SHA")
+          if manifest_commit != expected_build_sha:
               raise SystemExit(
                   "Firmware provenance mismatch: manifest git_commit "
-                  f"{manifest_commit or '<missing>'} does not match selected "
-                  f"GSM-VALVE workflow head_sha {expected_commit}"
+                  f"{manifest_commit or '<missing>'} does not match artifact "
+                  f"build SHA {expected_build_sha}"
               )
           if manifest.get("sha256") != digest:
               raise SystemExit("Firmware SHA-256 does not match manifest")
@@ -165,7 +169,7 @@ jobs:
           destination.parent.mkdir(parents=True, exist_ok=True)
           destination.write_bytes(image.read_bytes())
           print(
-              f"Verified GSM-VALVE commit {expected_commit}; installed "
+              f"Verified GSM-VALVE build {expected_build_sha}; installed "
               f"{destination} ({image.stat().st_size} bytes)"
           )
           PY
