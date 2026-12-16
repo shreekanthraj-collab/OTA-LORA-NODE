@@ -37,6 +37,14 @@ jobs:
           idf.py set-target esp32s3
           idf.py build
 
+      - name: Upload GSM programmer binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: gsm-programmer-esp32s3-${{ github.sha }}
+          path: gsm_programmer/build/orbdrive_gsm_ota_programmer.bin
+          if-no-files-found: error
+          retention-days: 14
+
   build-trusted-kvm:
     name: ESP32-S3 GSM programmer trusted build (office KVM)
     if: github.event_name == 'push'
