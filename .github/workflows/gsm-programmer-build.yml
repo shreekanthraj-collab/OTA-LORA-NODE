@@ -115,12 +115,14 @@ jobs:
           run-id: ${{ steps.gsm-valve-run.outputs.run_id }}
           github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
           # Download actions run from the workspace root, not the job's
-          # gsm_programmer working-directory. Keep the artifact beside the
-          # programmer's firmware/ directory so subsequent run steps can read it.
+          # gsm_programmer working-directory. Keep the artifact beside the programmer's
+          # firmware/ directory so subsequent run steps can read it.
           path: gsm_programmer/firmware-artifact
 
       - name: Verify and install embedded GSM-VALVE firmware
         shell: bash
+        env:
+          EXPECTED_GSM_VALVE_COMMIT: ${{ steps.gsm-valve-run.outputs.head_sha }}
         run: |
           set -euo pipefail
           test -s firmware-artifact/gsm_valve.bin
@@ -130,17 +132,28 @@ jobs:
           python3 - <<'PY'
           import hashlib
           import json
+          import os
           import pathlib
 
           root = pathlib.Path("firmware-artifact")
           image = root / "gsm_valve.bin"
           manifest = json.loads((root / "firmware-manifest.json").read_text())
           digest = hashlib.sha256(image.read_bytes()).hexdigest()
+          expected_commit = os.environ["EXPECTED_GSM_VALVE_COMMIT"].strip().lower()
+          manifest_commit = str(manifest.get("git_commit", "")).strip().lower()
 
           if manifest.get("project") != "gsm_valve":
               raise SystemExit("Unexpected firmware project")
           if manifest.get("target") != "esp32s3":
               raise SystemExit("Unexpected firmware target")
+          if not expected_commit:
+              raise SystemExit("Selected GSM-VALVE workflow run has no head SHA")
+          if manifest_commit != expected_commit:
+              raise SystemExit(
+                  "Firmware provenance mismatch: manifest git_commit "
+                  f"{manifest_commit or '<missing>'} does not match selected "
+                  f"GSM-VALVE workflow head_sha {expected_commit}"
+              )
           if manifest.get("sha256") != digest:
               raise SystemExit("Firmware SHA-256 does not match manifest")
           if manifest.get("size_bytes") != image.stat().st_size:
@@ -151,7 +164,10 @@ jobs:
           destination = pathlib.Path("firmware/gsm_valve.bin")
           destination.parent.mkdir(parents=True, exist_ok=True)
           destination.write_bytes(image.read_bytes())
-          print(f"Verified and installed {destination} ({image.stat().st_size} bytes)")
+          print(
+              f"Verified GSM-VALVE commit {expected_commit}; installed "
+              f"{destination} ({image.stat().st_size} bytes)"
+          )
           PY
 
       - name: Configure and build GSM programmer with embedded firmware
