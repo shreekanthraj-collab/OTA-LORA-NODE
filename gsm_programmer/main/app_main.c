@@ -2,7 +2,7 @@
 #include <string.h>
 
 #include "esp_event.h"
-#include "esp_vfs_dev.h"
+#include "driver/uart_vfs.h"
 #include "driver/uart.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -121,7 +121,7 @@ static bool init_operator_console(void)
         ESP_LOGE(TAG, "UART0 console driver install failed: %s", esp_err_to_name(err));
         return false;
     }
-    esp_vfs_dev_uart_use_driver(UART_NUM_0);
+    uart_vfs_dev_use_driver(UART_NUM_0);
     ESP_LOGI(TAG, "Operator console ready on UART0 at 115200 baud (CH340)");
     return true;
 }
@@ -146,6 +146,7 @@ static bool read_operator_confirmation(void)
     printf("Confirm target update by typing YES: ");
     fflush(stdout);
     if (fgets(command, sizeof(command), stdin) == NULL) {
+        ESP_LOGE(TAG, "UART0 input failed while waiting for YES; check COM port and terminal");
         return false;
     }
     command[strcspn(command, "\r\n")] = '\0';
@@ -161,6 +162,11 @@ void app_main(void)
     ESP_LOGI(TAG, "ORB DRIVE dedicated GSM-VALVE OTA programmer");
     ESP_LOGI(TAG, "LoRa programmer application is separate and unchanged");
     ESP_LOGI(TAG, "Hardware EN reset is reset-only; it never starts flashing");
+
+    if (!init_operator_console()) {
+        ESP_LOGE(TAG, "Operator console unavailable; stopping safely");
+        return;
+    }
 
 #ifndef GSM_PROGRAMMER_HAS_IMAGE
     ESP_LOGE(TAG, "No embedded GSM image. Add firmware/gsm_valve.bin and rebuild.");
