@@ -24,7 +24,7 @@ idf.py build
 
 The target image is expected at `gsm_programmer/firmware/gsm_valve.bin`. It must be the actual ESP-IDF application binary built from the GSM-VALVE project, not an Arduino `.ino` source file. If it is absent, the project builds without upload capability and exits safely at startup.
 
-Configure the GSM-VALVE AP password and OTA token in menuconfig. Never commit real credentials to Git. The configured console must provide standard input to the application; verify whether the physical programmer exposes native USB Serial/JTAG or a USB-UART bridge before selecting the console interface and baud rate.
+Configure the GSM-VALVE AP password and OTA token in menuconfig. Never commit real credentials to Git. The programmer console is configured for UART0 at 115200 baud, using the CH340 USB-to-UART bridge identified in Windows Device Manager (COM10). UART0 TX/RX are configured on GPIO43/GPIO44; verify the board's actual CH340-to-ESP32-S3 routing before powering or testing serial input.
 
 ## Operator sequence
 
@@ -53,6 +53,6 @@ The local push endpoint uses HTTP on the isolated WPA2-protected maintenance Sof
 
 ## Current implementation boundary
 
-The programmer implements explicit two-step serial confirmation, Wi-Fi station association, optional embedded image support, ESP image metadata checks, SHA-256 calculation, bounded HTTP upload, receiver acceptance checking and authenticated reboot request. CI passing without `firmware/gsm_valve.bin` proves only the safe no-image build path; it does not prove an OTA-capable programmer image has been built. OLED/buzzer feedback, console-hardware confirmation and physical OTA/rollback testing remain outstanding.
+The programmer implements explicit two-step serial confirmation, Wi-Fi station association, optional embedded image support, ESP image metadata checks, SHA-256 calculation, bounded HTTP upload, receiver acceptance checking and authenticated reboot request. CI passing without `firmware/gsm_valve.bin` proves only the safe no-image build path; it does not prove an OTA-capable programmer image has been built. OLED/buzzer feedback, physical UART input confirmation on COM10, and physical OTA/rollback testing remain outstanding. The trusted CI workflow publishes the compiled programmer binary as a downloadable build artifact.
 
 SHA-256 provides transfer-integrity checking, not firmware-origin authentication. Signed-image verification / Secure Boot remains required for production.
