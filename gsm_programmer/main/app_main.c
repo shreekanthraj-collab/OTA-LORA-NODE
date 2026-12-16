@@ -2,6 +2,8 @@
 #include <string.h>
 
 #include "esp_event.h"
+#include "esp_vfs_dev.h"
+#include "driver/uart.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
@@ -112,6 +114,18 @@ static bool connect_to_gsm_valve_ap(void)
 #endif
 }
 
+static bool init_operator_console(void)
+{
+    esp_err_t err = uart_driver_install(UART_NUM_0, 256, 0, 0, NULL, 0);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(TAG, "UART0 console driver install failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    esp_vfs_dev_uart_use_driver(UART_NUM_0);
+    ESP_LOGI(TAG, "Operator console ready on UART0 at 115200 baud (CH340)");
+    return true;
+}
+
 static bool read_operator_confirmation(void)
 {
     char command[24] = {0};
@@ -119,6 +133,7 @@ static bool read_operator_confirmation(void)
     printf("\nType FLASH to prepare the GSM-VALVE update: ");
     fflush(stdout);
     if (fgets(command, sizeof(command), stdin) == NULL) {
+        ESP_LOGE(TAG, "UART0 input failed; check COM port and terminal");
         return false;
     }
     command[strcspn(command, "\r\n")] = '\0';
