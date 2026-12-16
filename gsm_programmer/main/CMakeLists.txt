@@ -24,6 +24,8 @@ idf_component_register(
         nvs_flash
         mbedtls
         app_update
+        driver
+        vfs
     EMBED_FILES
         ${GSM_EMBED_FILES}
 )
