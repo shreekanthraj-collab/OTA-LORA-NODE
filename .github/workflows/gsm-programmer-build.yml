@@ -84,10 +84,33 @@ jobs:
             core.setOutput("head_sha", run.head_sha);
             core.info(`Using GSM-VALVE run ${run.id} at ${run.head_sha}`);
 
+      - name: Find validated GSM-VALVE artifact
+        id: gsm-valve-artifact
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
+          script: |
+            const runId = Number("${{ steps.gsm-valve-run.outputs.run_id }}");
+            const result = await github.rest.actions.listWorkflowRunArtifacts({
+              owner: "shreekanthraj-collab",
+              repo: "GSM-VALVE",
+              run_id: runId,
+              per_page: 100
+            });
+            const artifact = result.data.artifacts.find(item =>
+              item.name.startsWith("gsm-valve-firmware-") && !item.expired
+            );
+            if (!artifact) {
+              core.setFailed(`No unexpired gsm-valve-firmware artifact found in run ${runId}.`);
+              return;
+            }
+            core.setOutput("artifact_name", artifact.name);
+            core.info(`Using artifact ${artifact.name} (ID ${artifact.id})`);
+
       - name: Download validated GSM-VALVE firmware artifact
         uses: actions/download-artifact@v4
         with:
-          name: gsm-valve-firmware-${{ steps.gsm-valve-run.outputs.head_sha }}
+          name: ${{ steps.gsm-valve-artifact.outputs.artifact_name }}
           repository: shreekanthraj-collab/GSM-VALVE
           run-id: ${{ steps.gsm-valve-run.outputs.run_id }}
           github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
