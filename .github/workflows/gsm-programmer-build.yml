@@ -114,7 +114,10 @@ jobs:
           repository: shreekanthraj-collab/GSM-VALVE
           run-id: ${{ steps.gsm-valve-run.outputs.run_id }}
           github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
-          path: firmware-artifact
+          # Download actions run from the workspace root, not the job's
+          # gsm_programmer working-directory. Keep the artifact beside the
+          # programmer's firmware/ directory so subsequent run steps can read it.
+          path: gsm_programmer/firmware-artifact
 
       - name: Verify and install embedded GSM-VALVE firmware
         shell: bash
