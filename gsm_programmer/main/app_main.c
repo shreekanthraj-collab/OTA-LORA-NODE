@@ -127,7 +127,7 @@ static bool connect_to_gsm_valve_ap(void)
 
 
 #define BTN_SELECT_GPIO GPIO_NUM_0
-#define BTN_UP_GPIO     GPIO_NUM_3
+#define BTN_UP_GPIO     GPIO_NUM_1
 #define BTN_DOWN_GPIO   GPIO_NUM_2
 #define BUTTON_DEBOUNCE_MS 40
 
@@ -188,7 +188,7 @@ static void operator_button_task(void *arg)
         if (++diagnostic_ticks >= 100U) {
             diagnostic_ticks = 0U;
             ESP_LOGI(TAG,
-                     "Button monitor alive: SELECT(GPIO0)=%d UP(GPIO3)=%d DOWN(GPIO2)=%d; task stack high-water=%u words",
+                     "Button monitor alive: SELECT(GPIO0)=%d UP(GPIO1)=%d DOWN(GPIO2)=%d; task stack high-water=%u words",
                      gpio_get_level(BTN_SELECT_GPIO),
                      gpio_get_level(BTN_UP_GPIO),
                      gpio_get_level(BTN_DOWN_GPIO),
@@ -235,7 +235,7 @@ static bool init_operator_buttons(void)
         ESP_LOGE(TAG, "Could not create operator button task");
         return false;
     }
-    ESP_LOGI(TAG, "Buttons initialized: SELECT GPIO0 active-low; UP GPIO3 and DOWN GPIO2 active-high; external resistors; debounce %u ms",
+    ESP_LOGI(TAG, "Buttons initialized: SELECT GPIO0 active-low; UP GPIO1 and DOWN GPIO2 active-high; external resistors; debounce %u ms",
              BUTTON_DEBOUNCE_MS);
     return true;
 }
