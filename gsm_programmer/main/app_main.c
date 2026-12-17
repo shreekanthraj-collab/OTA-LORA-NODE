@@ -156,6 +156,16 @@ static void operator_button_task(void *arg)
                          button->name, pressed ? "PRESSED" : "RELEASED");
             }
         }
+        static unsigned diagnostic_ticks;
+        if (++diagnostic_ticks >= 100U) {
+            diagnostic_ticks = 0U;
+            ESP_LOGI(TAG,
+                     "Button monitor alive: SELECT(GPIO0)=%d UP(GPIO3)=%d DOWN(GPIO2)=%d; task stack high-water=%u words",
+                     gpio_get_level(BTN_SELECT_GPIO),
+                     gpio_get_level(BTN_UP_GPIO),
+                     gpio_get_level(BTN_DOWN_GPIO),
+                     (unsigned)uxTaskGetStackHighWaterMark(NULL));
+        }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
@@ -177,7 +187,12 @@ static bool init_operator_buttons(void)
         ESP_LOGE(TAG, "Button GPIO configuration failed: %s", esp_err_to_name(err));
         return false;
     }
-    if (xTaskCreate(operator_button_task, "operator_buttons", 2048,
+    /*
+     * ESP_LOGI formatting and UART console output need more stack than the
+     * original 2 KiB allocation. Keep this task independent of the blocking
+     * operator-console fgets() in app_main().
+     */
+    if (xTaskCreate(operator_button_task, "operator_buttons", 4096,
                     NULL, 5, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Could not create operator button task");
         return false;
