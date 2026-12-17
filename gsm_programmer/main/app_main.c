@@ -11,14 +11,20 @@
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/queue.h"
 
 #include "sdkconfig.h"
 #include "gsm_ota_transport.h"
 #include "programmer_oled.h"
 
 static const char *TAG = "GSM_PROGRAMMER";
-static volatile unsigned s_menu_index;
-static volatile bool s_menu_selected;
+typedef enum {
+    BUTTON_EVENT_UP,
+    BUTTON_EVENT_DOWN,
+    BUTTON_EVENT_SELECT
+} button_event_t;
+
+static QueueHandle_t s_button_events;
 static EventGroupHandle_t s_wifi_events;
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAILED_BIT    BIT1
@@ -155,17 +161,26 @@ static void operator_button_task(void *arg)
                        (now - button->candidate_since) >=
                            pdMS_TO_TICKS(BUTTON_DEBOUNCE_MS)) {
                 button->stable_pressed = pressed;
-                if (pressed && strcmp(button->name, "UP") == 0) {
-                    s_menu_index = (s_menu_index + 3U) % 4U;
-                    s_menu_selected = false;
-                } else if (pressed && strcmp(button->name, "DOWN") == 0) {
-                    s_menu_index = (s_menu_index + 1U) % 4U;
-                    s_menu_selected = false;
-                } else if (pressed && strcmp(button->name, "SELECT") == 0) {
-                    s_menu_selected = true;
-                }
                 ESP_LOGI(TAG, "Physical button %s: %s",
                          button->name, pressed ? "PRESSED" : "RELEASED");
+                if (pressed && s_button_events != NULL) {
+                    button_event_t event;
+                    bool send_event = true;
+                    if (strcmp(button->name, "UP") == 0) {
+                        event = BUTTON_EVENT_UP;
+                    } else if (strcmp(button->name, "DOWN") == 0) {
+                        event = BUTTON_EVENT_DOWN;
+                    } else if (strcmp(button->name, "SELECT") == 0) {
+                        event = BUTTON_EVENT_SELECT;
+                    } else {
+                        send_event = false;
+                    }
+                    if (send_event &&
+                        xQueueSend(s_button_events, &event, 0) != pdTRUE) {
+                        ESP_LOGW(TAG, "Button event queue full; discarded %s",
+                                 button->name);
+                    }
+                }
             }
         }
         static unsigned diagnostic_ticks;
@@ -200,6 +215,16 @@ static bool init_operator_buttons(void)
         return false;
     }
     /*
+     * The button scanner publishes debounced press events. The OLED task is
+     * the sole owner of menu state and consumes this queue.
+     */
+    s_button_events = xQueueCreate(8, sizeof(button_event_t));
+    if (s_button_events == NULL) {
+        ESP_LOGE(TAG, "Could not create operator button event queue");
+        return false;
+    }
+
+    /*
      * ESP_LOGI formatting and UART console output need more stack than the
      * original 2 KiB allocation. Keep this task independent of the blocking
      * operator-console fgets() in app_main().
@@ -221,16 +246,43 @@ static void operator_oled_task(void *arg)
     static const char *items[] = {
         "GSM UPDATE", "CONNECTION", "FW INFO", "DIAGNOSTICS"
     };
+    unsigned menu_index = 0U;
+    bool menu_selected = false;
+
     for (;;) {
-        programmer_oled_clear();
-        programmer_oled_text(0, 0, "ORB DRIVE GSM OTA");
-        char line[22];
-        snprintf(line, sizeof(line), "> %s", items[s_menu_index]);
-        programmer_oled_text(0, 1, line);
-        programmer_oled_text(0, 2, s_menu_selected ? "SELECTED - UART NEXT" : "STATUS: READY");
-        programmer_oled_text(0, 3, "UP DOWN SELECT");
-        programmer_oled_flush();
-        vTaskDelay(pdMS_TO_TICKS(200));
+        button_event_t event;
+        if (xQueueReceive(s_button_events, &event, pdMS_TO_TICKS(100)) == pdTRUE) {
+            switch (event) {
+            case BUTTON_EVENT_UP:
+                menu_index = (menu_index + 3U) % 4U;
+                menu_selected = false;
+                ESP_LOGI(TAG, "Menu UP: index=%u item=%s", menu_index,
+                         items[menu_index]);
+                break;
+            case BUTTON_EVENT_DOWN:
+                menu_index = (menu_index + 1U) % 4U;
+                menu_selected = false;
+                ESP_LOGI(TAG, "Menu DOWN: index=%u item=%s", menu_index,
+                         items[menu_index]);
+                break;
+            case BUTTON_EVENT_SELECT:
+                menu_selected = true;
+                ESP_LOGI(TAG, "Menu SELECT: item=%s", items[menu_index]);
+                break;
+            default:
+                break;
+            }
+
+            programmer_oled_clear();
+            programmer_oled_text(0, 0, "ORB DRIVE GSM OTA");
+            char line[22];
+            snprintf(line, sizeof(line), "> %s", items[menu_index]);
+            programmer_oled_text(0, 1, line);
+            programmer_oled_text(0, 2,
+                menu_selected ? "SELECTED - UART NEXT" : "STATUS: READY");
+            programmer_oled_text(0, 3, "UP DOWN SELECT");
+            programmer_oled_flush();
+        }
     }
 }
 
@@ -246,7 +298,7 @@ static bool init_operator_oled(void)
         ESP_LOGE(TAG, "Could not create OLED task");
         return false;
     }
-    ESP_LOGI(TAG, "OLED menu ready: UP/DOWN navigate, SELECT marks selection");
+    ESP_LOGI(TAG, "OLED menu ready: queued UP/DOWN navigation and SELECT action");
     return true;
 }
 
