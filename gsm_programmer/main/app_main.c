@@ -14,8 +14,11 @@
 
 #include "sdkconfig.h"
 #include "gsm_ota_transport.h"
+#include "programmer_oled.h"
 
 static const char *TAG = "GSM_PROGRAMMER";
+static volatile unsigned s_menu_index;
+static volatile bool s_menu_selected;
 static EventGroupHandle_t s_wifi_events;
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAILED_BIT    BIT1
@@ -152,6 +155,15 @@ static void operator_button_task(void *arg)
                        (now - button->candidate_since) >=
                            pdMS_TO_TICKS(BUTTON_DEBOUNCE_MS)) {
                 button->stable_pressed = pressed;
+                if (pressed && strcmp(button->name, "UP") == 0) {
+                    s_menu_index = (s_menu_index + 3U) % 4U;
+                    s_menu_selected = false;
+                } else if (pressed && strcmp(button->name, "DOWN") == 0) {
+                    s_menu_index = (s_menu_index + 1U) % 4U;
+                    s_menu_selected = false;
+                } else if (pressed && strcmp(button->name, "SELECT") == 0) {
+                    s_menu_selected = true;
+                }
                 ESP_LOGI(TAG, "Physical button %s: %s",
                          button->name, pressed ? "PRESSED" : "RELEASED");
             }
@@ -199,6 +211,42 @@ static bool init_operator_buttons(void)
     }
     ESP_LOGI(TAG, "Buttons initialized: SELECT GPIO0 active-low; UP GPIO3 and DOWN GPIO2 active-high; external resistors; debounce %u ms",
              BUTTON_DEBOUNCE_MS);
+    return true;
+}
+
+
+static void operator_oled_task(void *arg)
+{
+    (void)arg;
+    static const char *items[] = {
+        "GSM UPDATE", "CONNECTION", "FW INFO", "DIAGNOSTICS"
+    };
+    for (;;) {
+        programmer_oled_clear();
+        programmer_oled_text(0, 0, "ORB DRIVE GSM OTA");
+        char line[22];
+        snprintf(line, sizeof(line), "> %s", items[s_menu_index]);
+        programmer_oled_text(0, 1, line);
+        programmer_oled_text(0, 2, s_menu_selected ? "SELECTED - UART NEXT" : "STATUS: READY");
+        programmer_oled_text(0, 3, "UP DOWN SELECT");
+        programmer_oled_flush();
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
+}
+
+static bool init_operator_oled(void)
+{
+    esp_err_t err = programmer_oled_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "OLED initialization failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    if (xTaskCreate(operator_oled_task, "operator_oled", 3072,
+                    NULL, 4, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Could not create OLED task");
+        return false;
+    }
+    ESP_LOGI(TAG, "OLED menu ready: UP/DOWN navigate, SELECT marks selection");
     return true;
 }
 
@@ -254,6 +302,10 @@ void app_main(void)
     if (!init_operator_buttons()) {
         ESP_LOGE(TAG, "Operator buttons unavailable; stopping safely");
         return;
+    }
+
+    if (!init_operator_oled()) {
+        ESP_LOGW(TAG, "OLED unavailable; continuing with serial console and buttons");
     }
 
     if (!init_operator_console()) {
