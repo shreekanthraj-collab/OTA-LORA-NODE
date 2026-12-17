@@ -386,32 +386,89 @@ static bool init_operator_console(void)
     return true;
 }
 
+/*
+ * Read directly from the UART driver instead of stdio fgets(). On ESP-IDF,
+ * stdin may be configured as a non-blocking console VFS, which can make
+ * fgets() return before a complete operator command has arrived.
+ */
+static bool read_operator_line(const char *prompt, char *buffer, size_t capacity)
+{
+    size_t length = 0U;
+
+    if (buffer == NULL || capacity < 2U) {
+        return false;
+    }
+    memset(buffer, 0, capacity);
+    uart_write_bytes(UART_NUM_0, prompt, strlen(prompt));
+
+    for (;;) {
+        uint8_t ch;
+        int received = uart_read_bytes(UART_NUM_0, &ch, 1U,
+                                       pdMS_TO_TICKS(30000));
+        if (received < 0) {
+            ESP_LOGE(TAG, "UART0 read failed");
+            return false;
+        }
+        if (received == 0) {
+            uart_write_bytes(UART_NUM_0, "\r\n", 2U);
+            ESP_LOGW(TAG, "Operator input timed out; no firmware was sent");
+            return false;
+        }
+
+        if (ch == '\r' || ch == '\n') {
+            if (length == 0U) {
+                /* Ignore the LF half of a CRLF pair and empty lines. */
+                continue;
+            }
+            uart_write_bytes(UART_NUM_0, "\r\n", 2U);
+            buffer[length] = '\0';
+            return true;
+        }
+
+        if (ch == 0x08U || ch == 0x7FU) {
+            if (length > 0U) {
+                --length;
+                buffer[length] = '\0';
+                uart_write_bytes(UART_NUM_0, "\b \b", 3U);
+            }
+            continue;
+        }
+
+        if (ch < 0x20U || ch > 0x7EU) {
+            continue;
+        }
+        if (length >= capacity - 1U) {
+            uart_write_bytes(UART_NUM_0, "\r\n", 2U);
+            ESP_LOGW(TAG, "Operator command too long; rejected");
+            return false;
+        }
+
+        buffer[length++] = (char)ch;
+        uart_write_bytes(UART_NUM_0, (const char *)&ch, 1U);
+    }
+}
+
 static bool read_operator_confirmation(void)
 {
-    char command[24] = {0};
+    char command[24];
 
-    printf("\nType FLASH to prepare the GSM-VALVE update: ");
-    fflush(stdout);
-    if (fgets(command, sizeof(command), stdin) == NULL) {
-        ESP_LOGE(TAG, "UART0 input failed; check COM port and terminal");
+    if (!read_operator_line(
+            "\r\nType FLASH to prepare the GSM-VALVE update: ",
+            command, sizeof(command))) {
         return false;
     }
-    command[strcspn(command, "\r\n")] = '\0';
     if (strcmp(command, "FLASH") != 0) {
-        ESP_LOGW(TAG, "Cancelled; no firmware was sent");
+        ESP_LOGW(TAG, "FLASH command not matched; cancelled with no firmware sent");
         return false;
     }
 
-    memset(command, 0, sizeof(command));
-    printf("Confirm target update by typing YES: ");
-    fflush(stdout);
-    if (fgets(command, sizeof(command), stdin) == NULL) {
-        ESP_LOGE(TAG, "UART0 input failed while waiting for YES; check COM port and terminal");
+    if (!read_operator_line(
+            "Confirm target update by typing YES: ",
+            command, sizeof(command))) {
         return false;
     }
-    command[strcspn(command, "\r\n")] = '\0';
     if (strcmp(command, "YES") != 0) {
-        ESP_LOGW(TAG, "Confirmation not received; no firmware was sent");
+        ESP_LOGW(TAG, "YES confirmation not matched; cancelled with no firmware sent");
         return false;
     }
     return true;
