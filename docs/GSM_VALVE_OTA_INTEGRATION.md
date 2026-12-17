@@ -1,6 +1,6 @@
 # GSM-VALVE wireless OTA programmer integration
 
-Status: GSM-specific programmer integration in progress. The LoRa programmer is a separate, dedicated module. No microSD hardware is fitted to either design unless separately confirmed.
+Status: GSM-specific programmer integration in progress. The LoRa and GSM programmers remain separate firmware applications, but use a shared button GPIO convention. No microSD hardware is fitted to either design unless separately confirmed.
 
 ## System arrangement
 
@@ -36,7 +36,7 @@ The hardware test was performed using a separate temporary diagnostic project. I
 
 There is no microSD module in this design. Do not add SD, SD_MMC, SPI-SD, card-detection, mount, or file-browser code, and do not reserve GPIOs for an SD interface.
 
-The GSM firmware image is embedded into the GSM programmer firmware at build time as a separate input. The LoRa programmer keeps its existing embedded LoRa image and build independently. The GSM-VALVE image must be a genuine ESP-IDF application binary produced by the GSM-VALVE ESP-IDF project. An Arduino .ino source file is not an OTA application binary and cannot be sent directly to the receiver.
+The GSM firmware image is embedded into the GSM programmer firmware at build time as a separate input. The LoRa programmer keeps its existing embedded LoRa image and build independently. Both programmer hardware configurations use SELECT GPIO0, UP GPIO3, and DOWN GPIO2; OLED geometry remains board-specific. The GSM-VALVE image must be a genuine ESP-IDF application binary produced by the GSM-VALVE ESP-IDF project. An Arduino .ino source file is not an OTA application binary and cannot be sent directly to the receiver.
 
 For the GSM programmer, verify the embedded image size and actual partition table / app partition capacity. The ESP32-S3's 16 MB flash size alone does not establish how much space is available to the running programmer application.
 
@@ -78,7 +78,7 @@ The receiver closes admission to new uploads after its independent 120-second up
 5. Require the operator to type FLASH and then YES on the USB serial console before attempting the upload.
 6. Stream the image to http://192.168.4.1/ota with the required headers.
 7. After receiver acceptance, call http://192.168.4.1/api/ota/reboot with X-OTA-Token.
-8. Keep this GSM project and workflow separate from the root LoRa programmer project.
+8. Keep this GSM project and workflow separate from the root LoRa programmer project. The shared button pin convention is SELECT GPIO0, UP GPIO3, DOWN GPIO2; this does not merge the firmware workflows.
 
 ## Build and validation boundary
 
