@@ -5,11 +5,15 @@ This is a separate ESP-IDF application for the dedicated GSM-VALVE OTA programme
 ## Hardware constraints
 
 - ESP32-S3, 16 MB flash.
-- No SELECT button is assumed on the dedicated GSM programmer.
+- Verified perfboard controls: 128 × 32 I2C OLED at address 0x3C, SELECT on GPIO0 (active-low), UP on GPIO3 (active-high), and DOWN on GPIO2 (active-high).
+- OLED wiring: SDA GPIO8 and SCL GPIO9. The SSD1306-compatible diagnostic initialization and text rendering passed on the physical display; the exact controller marking is not independently confirmed.
+- SELECT has an external 4.7 kΩ pull-up; UP and DOWN have external 4.7 kΩ pull-downs. Do not enable internal pulls for these GPIOs. Use 40 ms debounce.
+- GPIO0 is an ESP32-S3 strapping pin: do not hold SELECT during reset or power-up.
+- Buzzer GPIO21 and status LED GPIO48 are assigned, but their active polarity/driver behavior has not yet been verified.
 - Hardware reset is connected to EN and is reset-only; it never starts an update.
 - No microSD hardware: no SD pins, drivers, mounts or file browser.
 - This GSM application does not select or upload LoRa firmware.
-- OLED, buzzer and status LED support is not yet implemented; do not assume those parts are fitted or connected.
+- OLED and button support have been verified only in a separate temporary diagnostic project; integration into this GSM programmer application remains outstanding.
 
 ## Build
 
@@ -53,6 +57,6 @@ The local push endpoint uses HTTP on the isolated WPA2-protected maintenance Sof
 
 ## Current implementation boundary
 
-The programmer implements explicit two-step serial confirmation, Wi-Fi station association, optional embedded image support, ESP image metadata checks, SHA-256 calculation, bounded HTTP upload, receiver acceptance checking and authenticated reboot request. CI passing without `firmware/gsm_valve.bin` proves only the safe no-image build path; it does not prove an OTA-capable programmer image has been built. OLED/buzzer feedback, physical UART input confirmation on COM10, and physical OTA/rollback testing remain outstanding. The trusted CI workflow publishes the compiled programmer binary as a downloadable build artifact.
+The programmer implements explicit two-step serial confirmation, Wi-Fi station association, optional embedded image support, ESP image metadata checks, SHA-256 calculation, bounded HTTP upload, receiver acceptance checking and authenticated reboot request. CI passing without `firmware/gsm_valve.bin` proves only the safe no-image build path; it does not prove an OTA-capable programmer image has been built. OLED/button integration into this application, buzzer/LED electrical verification, physical UART input confirmation, and physical OTA/rollback testing remain outstanding. The trusted CI workflow publishes the compiled programmer binary as a downloadable build artifact.
 
 SHA-256 provides transfer-integrity checking, not firmware-origin authentication. Signed-image verification / Secure Boot remains required for production.
