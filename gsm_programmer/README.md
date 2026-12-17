@@ -4,7 +4,7 @@ This is a separate ESP-IDF application for the dedicated GSM-VALVE OTA programme
 
 ## Hardware constraints
 
-- ESP32-S3, 16 MB flash.
+- ESP32-S3, 16 MB flash. Button GPIO convention is shared with the LoRa programmer: SELECT GPIO0, UP GPIO3, DOWN GPIO2.
 - Verified perfboard controls: 128 × 32 I2C OLED at address 0x3C, SELECT on GPIO0 (active-low), UP on GPIO3 (active-high), and DOWN on GPIO2 (active-high).
 - OLED wiring: SDA GPIO8 and SCL GPIO9. The SSD1306-compatible diagnostic initialization and text rendering passed on the physical display; the exact controller marking is not independently confirmed.
 - SELECT has an external 4.7 kΩ pull-up; UP and DOWN have external 4.7 kΩ pull-downs. Do not enable internal pulls for these GPIOs. Use 40 ms debounce.
