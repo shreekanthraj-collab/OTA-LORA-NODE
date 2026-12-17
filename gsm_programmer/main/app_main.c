@@ -6,6 +6,7 @@
 #include "driver/uart.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_app_desc.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "nvs_flash.h"
@@ -240,49 +241,120 @@ static bool init_operator_buttons(void)
 }
 
 
+typedef enum {
+    OLED_VIEW_MENU,
+    OLED_VIEW_UPDATE,
+    OLED_VIEW_CONNECTION,
+    OLED_VIEW_FW_INFO,
+    OLED_VIEW_DIAGNOSTICS
+} oled_view_t;
+
+static const char *s_menu_items[] = {
+    "GSM UPDATE", "CONNECTION", "FW INFO", "DIAGNOSTICS"
+};
+
+static void render_operator_oled(unsigned menu_index, oled_view_t view)
+{
+    char line[22];
+    programmer_oled_clear();
+
+    if (view == OLED_VIEW_MENU) {
+        programmer_oled_text(0, 0, "ORB DRIVE GSM OTA");
+        snprintf(line, sizeof(line), "> %s", s_menu_items[menu_index]);
+        programmer_oled_text(0, 1, line);
+        programmer_oled_text(0, 2, "STATUS: READY");
+        programmer_oled_text(0, 3, "UP DOWN SELECT");
+    } else {
+        switch (view) {
+        case OLED_VIEW_UPDATE:
+            programmer_oled_text(0, 0, "GSM UPDATE");
+            programmer_oled_text(0, 1, "UART: TYPE FLASH");
+            programmer_oled_text(0, 2, "THEN CONFIRM YES");
+            programmer_oled_text(0, 3, "SELECT: BACK");
+            break;
+        case OLED_VIEW_CONNECTION:
+            programmer_oled_text(0, 0, "CONNECTION");
+            programmer_oled_text(0, 1, "TARGET AP 192.168.4.1");
+            programmer_oled_text(0, 2, "CONNECTS ON UPDATE");
+            programmer_oled_text(0, 3, "SELECT: BACK");
+            break;
+        case OLED_VIEW_FW_INFO: {
+            const esp_app_desc_t *app = esp_app_get_description();
+            programmer_oled_text(0, 0, "FIRMWARE INFO");
+            snprintf(line, sizeof(line), "PROGRAMMER %.10s", app->version);
+            programmer_oled_text(0, 1, line);
+#ifdef GSM_PROGRAMMER_HAS_IMAGE
+            programmer_oled_text(0, 2, "TARGET IMAGE: READY");
+#else
+            programmer_oled_text(0, 2, "TARGET IMAGE: MISSING");
+#endif
+            programmer_oled_text(0, 3, "SELECT: BACK");
+            break;
+        }
+        case OLED_VIEW_DIAGNOSTICS:
+            programmer_oled_text(0, 0, "DIAGNOSTICS");
+            snprintf(line, sizeof(line), "SEL:%d UP:%d DN:%d",
+                     gpio_get_level(BTN_SELECT_GPIO),
+                     gpio_get_level(BTN_UP_GPIO),
+                     gpio_get_level(BTN_DOWN_GPIO));
+            programmer_oled_text(0, 1, line);
+#ifdef GSM_PROGRAMMER_HAS_IMAGE
+            programmer_oled_text(0, 2, "IMAGE: EMBEDDED");
+#else
+            programmer_oled_text(0, 2, "IMAGE: NOT FOUND");
+#endif
+            programmer_oled_text(0, 3, "SELECT: BACK");
+            break;
+        default:
+            break;
+        }
+    }
+    programmer_oled_flush();
+}
+
 static void operator_oled_task(void *arg)
 {
     (void)arg;
-    static const char *items[] = {
-        "GSM UPDATE", "CONNECTION", "FW INFO", "DIAGNOSTICS"
-    };
     unsigned menu_index = 0U;
-    bool menu_selected = false;
+    oled_view_t view = OLED_VIEW_MENU;
+
+    /* Draw the home screen immediately; do not wait for the first button. */
+    render_operator_oled(menu_index, view);
 
     for (;;) {
         button_event_t event;
-        if (xQueueReceive(s_button_events, &event, pdMS_TO_TICKS(100)) == pdTRUE) {
-            switch (event) {
-            case BUTTON_EVENT_UP:
-                menu_index = (menu_index + 3U) % 4U;
-                menu_selected = false;
-                ESP_LOGI(TAG, "Menu UP: index=%u item=%s", menu_index,
-                         items[menu_index]);
-                break;
-            case BUTTON_EVENT_DOWN:
-                menu_index = (menu_index + 1U) % 4U;
-                menu_selected = false;
-                ESP_LOGI(TAG, "Menu DOWN: index=%u item=%s", menu_index,
-                         items[menu_index]);
-                break;
-            case BUTTON_EVENT_SELECT:
-                menu_selected = true;
-                ESP_LOGI(TAG, "Menu SELECT: item=%s", items[menu_index]);
-                break;
-            default:
-                break;
-            }
-
-            programmer_oled_clear();
-            programmer_oled_text(0, 0, "ORB DRIVE GSM OTA");
-            char line[22];
-            snprintf(line, sizeof(line), "> %s", items[menu_index]);
-            programmer_oled_text(0, 1, line);
-            programmer_oled_text(0, 2,
-                menu_selected ? "SELECTED - UART NEXT" : "STATUS: READY");
-            programmer_oled_text(0, 3, "UP DOWN SELECT");
-            programmer_oled_flush();
+        if (xQueueReceive(s_button_events, &event, pdMS_TO_TICKS(250)) != pdTRUE) {
+            continue;
         }
+
+        if (view != OLED_VIEW_MENU) {
+            if (event == BUTTON_EVENT_SELECT) {
+                view = OLED_VIEW_MENU;
+                ESP_LOGI(TAG, "OLED: returned to main menu");
+            }
+            render_operator_oled(menu_index, view);
+            continue;
+        }
+
+        switch (event) {
+        case BUTTON_EVENT_UP:
+            menu_index = (menu_index + 3U) % 4U;
+            ESP_LOGI(TAG, "Menu UP: index=%u item=%s",
+                     menu_index, s_menu_items[menu_index]);
+            break;
+        case BUTTON_EVENT_DOWN:
+            menu_index = (menu_index + 1U) % 4U;
+            ESP_LOGI(TAG, "Menu DOWN: index=%u item=%s",
+                     menu_index, s_menu_items[menu_index]);
+            break;
+        case BUTTON_EVENT_SELECT:
+            view = (oled_view_t)(OLED_VIEW_UPDATE + menu_index);
+            ESP_LOGI(TAG, "Menu SELECT: opening %s", s_menu_items[menu_index]);
+            break;
+        default:
+            break;
+        }
+        render_operator_oled(menu_index, view);
     }
 }
 
