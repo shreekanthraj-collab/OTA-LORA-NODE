@@ -4,6 +4,7 @@
 #include "esp_event.h"
 #include "driver/uart_vfs.h"
 #include "driver/uart.h"
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
@@ -114,6 +115,78 @@ static bool connect_to_gsm_valve_ap(void)
 #endif
 }
 
+
+#define BTN_SELECT_GPIO GPIO_NUM_0
+#define BTN_UP_GPIO     GPIO_NUM_3
+#define BTN_DOWN_GPIO   GPIO_NUM_2
+#define BUTTON_DEBOUNCE_MS 40
+
+typedef struct {
+    gpio_num_t pin;
+    bool active_low;
+    bool stable_pressed;
+    bool candidate_pressed;
+    TickType_t candidate_since;
+    const char *name;
+} operator_button_t;
+
+static operator_button_t s_buttons[] = {
+    { BTN_SELECT_GPIO, true,  false, false, 0, "SELECT" },
+    { BTN_UP_GPIO,     false, false, false, 0, "UP" },
+    { BTN_DOWN_GPIO,   false, false, false, 0, "DOWN" }
+};
+
+static void operator_button_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        TickType_t now = xTaskGetTickCount();
+        for (size_t i = 0; i < sizeof(s_buttons) / sizeof(s_buttons[0]); ++i) {
+            operator_button_t *button = &s_buttons[i];
+            int level = gpio_get_level(button->pin);
+            bool pressed = button->active_low ? (level == 0) : (level != 0);
+            if (pressed != button->candidate_pressed) {
+                button->candidate_pressed = pressed;
+                button->candidate_since = now;
+            } else if (pressed != button->stable_pressed &&
+                       (now - button->candidate_since) >=
+                           pdMS_TO_TICKS(BUTTON_DEBOUNCE_MS)) {
+                button->stable_pressed = pressed;
+                ESP_LOGI(TAG, "Physical button %s: %s",
+                         button->name, pressed ? "PRESSED" : "RELEASED");
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+static bool init_operator_buttons(void)
+{
+    const uint64_t mask = (1ULL << BTN_SELECT_GPIO) |
+                          (1ULL << BTN_UP_GPIO) |
+                          (1ULL << BTN_DOWN_GPIO);
+    gpio_config_t config = {
+        .pin_bit_mask = mask,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE
+    };
+    esp_err_t err = gpio_config(&config);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Button GPIO configuration failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    if (xTaskCreate(operator_button_task, "operator_buttons", 2048,
+                    NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Could not create operator button task");
+        return false;
+    }
+    ESP_LOGI(TAG, "Buttons initialized: SELECT GPIO0 active-low; UP GPIO3 and DOWN GPIO2 active-high; external resistors; debounce %u ms",
+             BUTTON_DEBOUNCE_MS);
+    return true;
+}
+
 static bool init_operator_console(void)
 {
     esp_err_t err = uart_driver_install(UART_NUM_0, 256, 0, 0, NULL, 0);
@@ -163,7 +236,7 @@ void app_main(void)
     ESP_LOGI(TAG, "LoRa programmer application is separate and unchanged");
     ESP_LOGI(TAG, "Hardware EN reset is reset-only; it never starts flashing");
 
-    if (!init_operator_console()) {
+    if (!init_operator_buttons()) {\n        ESP_LOGE(TAG, "Operator buttons unavailable; stopping safely");\n        return;\n    }\n\n    if (!init_operator_console()) {
         ESP_LOGE(TAG, "Operator console unavailable; stopping safely");
         return;
     }
