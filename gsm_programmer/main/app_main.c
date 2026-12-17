@@ -117,7 +117,7 @@ static bool connect_to_gsm_valve_ap(void)
 
 
 #define BTN_SELECT_GPIO GPIO_NUM_0
-#define BTN_UP_GPIO     GPIO_NUM_1
+#define BTN_UP_GPIO     GPIO_NUM_3
 #define BTN_DOWN_GPIO   GPIO_NUM_2
 #define BUTTON_DEBOUNCE_MS 40
 
@@ -182,7 +182,7 @@ static bool init_operator_buttons(void)
         ESP_LOGE(TAG, "Could not create operator button task");
         return false;
     }
-    ESP_LOGI(TAG, "Buttons initialized: SELECT GPIO0 active-low; UP GPIO1 and DOWN GPIO2 active-high; external resistors; debounce %u ms",
+    ESP_LOGI(TAG, "Buttons initialized: SELECT GPIO0 active-low; UP GPIO3 and DOWN GPIO2 active-high; external resistors; debounce %u ms",
              BUTTON_DEBOUNCE_MS);
     return true;
 }
