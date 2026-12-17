@@ -13,6 +13,7 @@ endif()
 idf_component_register(
     SRCS
         "app_main.c"
+        "programmer_oled.c"
         "gsm_ota_transport.c"
     INCLUDE_DIRS
         "."
