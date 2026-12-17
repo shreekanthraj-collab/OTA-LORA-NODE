@@ -236,7 +236,12 @@ void app_main(void)
     ESP_LOGI(TAG, "LoRa programmer application is separate and unchanged");
     ESP_LOGI(TAG, "Hardware EN reset is reset-only; it never starts flashing");
 
-    if (!init_operator_buttons()) {\n        ESP_LOGE(TAG, "Operator buttons unavailable; stopping safely");\n        return;\n    }\n\n    if (!init_operator_console()) {
+    if (!init_operator_buttons()) {
+        ESP_LOGE(TAG, "Operator buttons unavailable; stopping safely");
+        return;
+    }
+
+    if (!init_operator_console()) {
         ESP_LOGE(TAG, "Operator console unavailable; stopping safely");
         return;
     }
