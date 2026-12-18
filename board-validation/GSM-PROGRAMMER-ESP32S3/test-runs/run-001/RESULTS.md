@@ -1,6 +1,7 @@
 # Test Run 001 — Initial Recorded Baseline
 
-- Date: 2026-12-18 (record assembled from the captured 2026-12-17 hardware session; individual measurement dates need confirmation)
+- Test session date: 2026-12-17 (based on the captured hardware-session context)
+- Record created: 2026-12-18
 - Board: ESP32-S3 programmer, 16 MB flash
 - Firmware commit: `fd8c0564387784d5ac6e1393590b6dd2a94f7654`
 - Build package: `gsm-programmer-flash-package-fd8c0564387784d5ac6e1393590b6dd2a94f7654`
