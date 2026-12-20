@@ -1,0 +1,62 @@
+name: Office runner host diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-diagnostics:
+    name: Read-only office runner diagnostics
+    # This runner is currently registered at ORB-DRIVE-SERVER repository scope.
+    # Other repositories require a separately registered or organization-level runner.
+    runs-on: [self-hosted, Linux, X64, office, orbdrive-server]
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 5
+    steps:
+      - name: Collect read-only host information
+        shell: bash
+        run: |
+          set -u
+          mkdir -p diagnostics
+          {
+            echo "timestamp_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "hostname=$(hostname)"
+            echo "kernel=$(uname -srmo)"
+            echo
+            echo "=== CPU virtualization ==="
+            lscpu | grep -E 'Architecture|Virtualization|Hypervisor' || true
+            printf 'vmx_or_svm_flags='
+            grep -Ec '(vmx|svm)' /proc/cpuinfo || true
+            echo
+            echo "=== KVM device ==="
+            if [ -e /dev/kvm ]; then ls -l /dev/kvm; else echo "/dev/kvm: not present"; fi
+            echo
+            echo "=== Commands ==="
+            command -v kvm || true
+            command -v virsh || true
+            echo
+            echo "=== libvirt service ==="
+            if command -v systemctl >/dev/null 2>&1; then
+              systemctl is-active libvirtd 2>&1 || true
+              systemctl is-active virtqemud 2>&1 || true
+            fi
+            echo
+            echo "=== Memory ==="
+            free -h
+            echo
+            echo "=== Filesystems ==="
+            df -h /
+            echo
+            echo "=== Block devices ==="
+            lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT
+          } > diagnostics/host-diagnostics.txt 2>&1
+          cat diagnostics/host-diagnostics.txt
+      - name: Upload diagnostic report
+        uses: actions/upload-artifact@v4
+        with:
+          name: office-runner-host-diagnostics
+          path: diagnostics/host-diagnostics.txt
+          if-no-files-found: error
+          retention-days: 7
