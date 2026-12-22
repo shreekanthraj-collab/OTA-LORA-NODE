@@ -1,0 +1,224 @@
+name: GSM programmer ESP-IDF build
+
+on:
+  pull_request:
+    paths:
+      - "gsm_programmer/**"
+      - ".github/workflows/gsm-programmer-build.yml"
+  push:
+    branches:
+      - main
+      - "feat/gsm-esp32-s3-ota-programmer-20261211"
+    paths:
+      - "gsm_programmer/**"
+      - ".github/workflows/gsm-programmer-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-untrusted-pr:
+    name: ESP32-S3 GSM programmer PR build (GitHub-hosted)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.3.1
+    defaults:
+      run:
+        shell: bash
+        working-directory: gsm_programmer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure and build GSM programmer
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32s3
+          idf.py build
+
+      - name: Upload GSM programmer binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: gsm-programmer-esp32s3-${{ github.sha }}
+          path: gsm_programmer/build/orbdrive_gsm_ota_programmer.bin
+          if-no-files-found: error
+          retention-days: 14
+
+  build-trusted-kvm:
+    name: ESP32-S3 GSM programmer trusted build (office KVM)
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, Linux, X64, ota-lora-node]
+    env:
+      IDF_TARGET: esp32s3
+      IDF_TOOLS_PATH: /home/orbadmin/.espressif
+    defaults:
+      run:
+        shell: bash
+        working-directory: gsm_programmer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify ESP-IDF toolchain
+        run: |
+          set -euo pipefail
+          source /home/orbadmin/esp/esp-idf-v5.3.1/export.sh
+          idf.py --version
+          cmake --version
+
+      - name: Find latest successful GSM-VALVE firmware run
+        id: gsm-valve-run
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
+          script: |
+            const result = await github.rest.actions.listWorkflowRuns({
+              owner: "shreekanthraj-collab",
+              repo: "GSM-VALVE",
+              workflow_id: "gsm-valve-firmware-ci.yml",
+              branch: "feat/gsm-valve-wifi-ota-receiver-20261211",
+              status: "success",
+              per_page: 20
+            });
+            const run = result.data.workflow_runs.find(item =>
+              item.conclusion === "success" && item.head_sha
+            );
+            if (!run) {
+              core.setFailed("No successful GSM-VALVE firmware workflow run found.");
+              return;
+            }
+            core.setOutput("run_id", String(run.id));
+            core.setOutput("head_sha", run.head_sha);
+            core.info(`Using GSM-VALVE run ${run.id} at ${run.head_sha}`);
+
+      - name: Find validated GSM-VALVE artifact
+        id: gsm-valve-artifact
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
+          script: |
+            const runId = Number("${{ steps.gsm-valve-run.outputs.run_id }}");
+            const result = await github.rest.actions.listWorkflowRunArtifacts({
+              owner: "shreekanthraj-collab",
+              repo: "GSM-VALVE",
+              run_id: runId,
+              per_page: 100
+            });
+            const artifact = result.data.artifacts.find(item =>
+              item.name.startsWith("gsm-valve-firmware-") && !item.expired
+            );
+            if (!artifact) {
+              core.setFailed(`No unexpired gsm-valve-firmware artifact found in run ${runId}.`);
+              return;
+            }
+            core.setOutput("artifact_name", artifact.name);
+            core.info(`Using artifact ${artifact.name} (ID ${artifact.id})`);
+
+      - name: Download validated GSM-VALVE firmware artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.gsm-valve-artifact.outputs.artifact_name }}
+          repository: shreekanthraj-collab/GSM-VALVE
+          run-id: ${{ steps.gsm-valve-run.outputs.run_id }}
+          github-token: ${{ secrets.GSM_VALVE_ARTIFACT_READ_TOKEN }}
+          # Download actions run from the workspace root, not the job's
+          # gsm_programmer working-directory. Keep the artifact beside the programmer's
+          # firmware/ directory so subsequent run steps can read it.
+          path: gsm_programmer/firmware-artifact
+
+      - name: Verify and install embedded GSM-VALVE firmware
+        shell: bash
+        env:
+          EXPECTED_GSM_VALVE_BUILD_SHA: ${{ steps.gsm-valve-artifact.outputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          test -s firmware-artifact/gsm_valve.bin
+          test -s firmware-artifact/firmware-manifest.json
+          test -s firmware-artifact/SHA256SUMS
+          (cd firmware-artifact && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+
+          root = pathlib.Path("firmware-artifact")
+          image = root / "gsm_valve.bin"
+          manifest = json.loads((root / "firmware-manifest.json").read_text())
+          digest = hashlib.sha256(image.read_bytes()).hexdigest()
+          artifact_name = os.environ["EXPECTED_GSM_VALVE_BUILD_SHA"].strip()
+          prefix = "gsm-valve-firmware-"
+          if not artifact_name.startswith(prefix):
+              raise SystemExit(f"Unexpected GSM-VALVE artifact name: {artifact_name}")
+          expected_build_sha = artifact_name[len(prefix):].strip().lower()
+          manifest_commit = str(manifest.get("git_commit", "")).strip().lower()
+
+          if manifest.get("project") != "gsm_valve":
+              raise SystemExit("Unexpected firmware project")
+          if manifest.get("target") != "esp32s3":
+              raise SystemExit("Unexpected firmware target")
+          if not expected_build_sha:
+              raise SystemExit("Selected GSM-VALVE artifact has no build SHA")
+          if manifest_commit != expected_build_sha:
+              raise SystemExit(
+                  "Firmware provenance mismatch: manifest git_commit "
+                  f"{manifest_commit or '<missing>'} does not match artifact "
+                  f"build SHA {expected_build_sha}"
+              )
+          if manifest.get("sha256") != digest:
+              raise SystemExit("Firmware SHA-256 does not match manifest")
+          if manifest.get("size_bytes") != image.stat().st_size:
+              raise SystemExit("Firmware size does not match manifest")
+          if image.stat().st_size <= 0:
+              raise SystemExit("Firmware image is empty")
+
+          destination = pathlib.Path("firmware/gsm_valve.bin")
+          destination.parent.mkdir(parents=True, exist_ok=True)
+          destination.write_bytes(image.read_bytes())
+          print(
+              f"Verified GSM-VALVE build {expected_build_sha}; installed "
+              f"{destination} ({image.stat().st_size} bytes)"
+          )
+          PY
+
+      - name: Configure and build GSM programmer with embedded firmware
+        run: |
+          set -euo pipefail
+          source /home/orbadmin/esp/esp-idf-v5.3.1/export.sh
+          idf.py fullclean
+          idf.py set-target esp32s3
+          idf.py build
+
+      - name: Assemble complete ESP32-S3 flash package
+        run: |
+          set -euo pipefail
+          mkdir -p flash-package
+          test -s build/bootloader/bootloader.bin
+          test -s build/partition_table/partition-table.bin
+          test -s build/ota_data_initial.bin
+          test -s build/orbdrive_gsm_ota_programmer.bin
+          install -m 0644 build/bootloader/bootloader.bin flash-package/bootloader.bin
+          install -m 0644 build/partition_table/partition-table.bin flash-package/partition-table.bin
+          install -m 0644 build/ota_data_initial.bin flash-package/ota_data_initial.bin
+          install -m 0644 build/orbdrive_gsm_ota_programmer.bin flash-package/orbdrive_gsm_ota_programmer.bin
+          cat > flash-package/FLASH-MANIFEST.txt <<'EOF'
+          Target: ESP32-S3
+          Flash size: 16 MB
+          Flash mode: DIO
+          Flash frequency: 80 MHz
+          Flash baud rate: 460800
+          0x0000  bootloader.bin
+          0x8000  partition-table.bin
+          0xF000  ota_data_initial.bin
+          0x20000 orbdrive_gsm_ota_programmer.bin
+          Flash only with the exact offsets and settings above.
+          EOF
+
+      - name: Upload complete ESP32-S3 flash package
+        uses: actions/upload-artifact@v4
+        with:
+          name: gsm-programmer-flash-package-${{ github.sha }}
+          path: gsm_programmer/flash-package/
+          if-no-files-found: error
+          retention-days: 14

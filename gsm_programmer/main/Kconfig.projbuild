@@ -1,0 +1,31 @@
+menu "ORB DRIVE GSM OTA Programmer"
+
+config GSM_PROGRAMMER_AP_SSID
+    string "GSM-VALVE SoftAP SSID"
+    default "gsm-node"
+
+config GSM_PROGRAMMER_AP_PASSWORD
+    string "GSM-VALVE SoftAP password"
+    default ""
+    help
+        Provision the company's shared manufacturing password through an
+        untracked local sdkconfig or protected build secret. It must match
+        the receiver configuration. Never commit credentials.
+
+config GSM_PROGRAMMER_OTA_TOKEN
+    string "GSM-VALVE OTA authentication token"
+    default ""
+    help
+        Provision the high-entropy OTA token through an untracked local
+        sdkconfig or protected build secret. It must match the receiver.
+        Never commit credentials.
+
+config GSM_PROGRAMMER_EXPECTED_BOARD_ID
+    string "Expected GSM target board ID"
+    default "GSM-VALVE-ESP32S3"
+
+config GSM_PROGRAMMER_EMBEDDED_FW_VERSION
+    string "Expected embedded GSM firmware version (optional)"
+    default ""
+
+endmenu
